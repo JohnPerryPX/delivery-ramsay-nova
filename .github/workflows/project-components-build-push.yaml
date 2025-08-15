@@ -1,0 +1,30 @@
+name: Build Pipeline components
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+on:
+  workflow_dispatch:
+
+  pull_request:
+    branches:
+      - main
+      
+jobs:
+
+  hello-world:
+    name: hello-world
+    uses: ./.github/workflows/reusable-components-build-push.yaml
+    secrets: inherit
+
+    permissions:
+      actions: read
+      id-token: write
+      contents: write
+
+    with:
+      component-name: hello-world
+      component-directory: components/hello_world
+      component-repository: components
+      dockerfile: components/hello_world/Dockerfile

@@ -1,0 +1,268 @@
+name: Build and Push Prebuilt Components
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit hash
+        type: string
+        default: ${{ github.head_ref }}
+
+      package-directory:
+        description: Directory of the package to install.
+        type: string
+        default: .
+
+      component-directory:
+        description: Directory of the component to build relative to the package.
+        type: string
+        required: true
+
+      dockerfile:
+        description: Dockerfile to use to build image
+        type: string
+        default: Dockerfile
+
+      component-repository:
+        description: Repository name of the component.
+        type: string
+        required: true
+
+      component-name:
+        description: Name of the component.
+        type: string
+        required: true
+
+      build-args:
+        description: |
+          Build args to provide to the docker build.
+
+          Format: key=val (on separate lines) -> key is the name of the build arg, val is the value of the build arg
+
+          Example: MY_ARG=my_value -> sets the build arg 'MY_ARG' to 'my_value'
+        type: string
+        default: .
+
+      build-secrets:
+        description: |
+          Secrets to provide to the docker build.
+
+          Format: key=val (on separate lines) -> key is the name of the docker secret, val is the name of a GitHub secret
+
+          Example: my_secret=MY_SECRET -> sets the docker secret 'my_secret' to the value of the 'MY_SECRET' GitHub secret
+        type: string
+        required: false
+
+      build-cache:
+        description: Enable caching.
+        type: boolean
+        default: true
+
+      build-large-image:
+        description: |
+          Allows large images to be built by removing unneeded tools and packages to free up disk space.
+
+          This increases run time so should only be enabled if build fails when it is not enabled
+        type: boolean
+        default: false
+
+      build-timeout:
+        description: Timeout for build. Should not need to be edited, but can be increased if needed.
+        type: number
+        default: 30
+
+      security-scan:
+        description: Whether to scan the built image for security
+        type: boolean
+        default: false
+
+      security-scan-timeout:
+        description: Timeout for security scan Should not need to be edited, but can be increased if needed.
+        type: number
+        default: 15
+
+      trivyignore-files:
+        description: Comma-separated list of relative paths in repository to one or more .trivyignore files
+        type: string
+        default: ""
+
+      aws-account-id:
+        description: |
+          AWS Account ID for pushing to ECR.
+          Defaults to 585768152950 (Nova)
+        type: string
+        default: "585768152950"
+
+      aws-role:
+        description: |
+          AWS Role to assume.
+
+          Required if logging into ECR.
+
+          For old IDP use:
+          - github-product (for product)
+          - github-delivery-{namespace}-prod (for delivery)
+
+            Note: This should NEVER be github-delivery-{namespace}-dev
+
+          For Nova (new IDP) use:
+            - github-actions (for everything)
+        type: string
+        default: github-actions
+
+      aws-region:
+        description: AWS Region for ECR access
+        type: string
+        default: eu-west-2
+
+
+jobs:
+  check-version-and-extract-tag:
+    name: Check component version and extract image tag
+    runs-on: ubuntu-latest
+
+    outputs:
+      image-tag: ${{ steps.generate-tag.outputs.image-tag }}
+      version-exists: ${{ steps.check-version-exists.outputs.version-exists }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Setup Python
+        id: setup-python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Configure Artifactory credentials
+        if: ${{ env.ARTIFACTORY_USER_NAME != '' && env.ARTIFACTORY_ACCESS_TOKEN != '' }}
+        shell: bash
+        working-directory: ${{ inputs.package-directory }}
+        run: |
+          cat > "$HOME/.netrc" << EOF
+          machine physicsx.jfrog.io
+          login $ARTIFACTORY_USER_NAME
+          password $ARTIFACTORY_ACCESS_TOKEN
+          EOF
+          chmod 600 "$HOME/.netrc"
+        env:
+          ARTIFACTORY_USER_NAME: ${{ secrets.ARTIFACTORY_USER_NAME }}
+          ARTIFACTORY_ACCESS_TOKEN: ${{ secrets.ARTIFACTORY_ACCESS_TOKEN }}
+
+      - name: List prebuilt versions
+        working-directory: ${{ inputs.package-directory }}
+        run: |
+          uv run flux_pipelines component get-prebuilt-versions ${{ inputs.component-directory }}
+          
+      - name: Check version exists
+        id: check-version-exists
+        working-directory: ${{ inputs.package-directory }}
+        run: |
+          VERSION_EXISTS="$(
+            uv run flux_pipelines component check-version-exists ${{ inputs.component-directory }} \
+          )"
+
+          echo "version-exists=$VERSION_EXISTS"
+          echo "version-exists=$VERSION_EXISTS" >> "$GITHUB_OUTPUT"
+
+      - name: Extract version and branch name
+        id: generate-tag
+        working-directory: ${{ inputs.package-directory }}
+        run: |
+          IMAGE_TAG="$( \
+            uv run flux_pipelines component get-image-tag ${{ inputs.component-directory }} \
+            --branch ${{ github.head_ref || github.ref_name }} \
+          )"
+
+          echo "image-tag=$IMAGE_TAG"
+          echo "image-tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+  build-push:
+    name: Build and push Docker image
+    uses: PhysicsXLtd/github-workflows/.github/workflows/docker-build-push.yaml@v0.7.9
+    needs: [check-version-and-extract-tag]
+    
+    if: needs.check-version-and-extract-tag.outputs.version-exists == 'false'
+
+    secrets: inherit
+    with:
+      ref: ${{ inputs.ref }}
+      aws-account-id: ${{ inputs.aws-account-id }}
+      aws-region: ${{ inputs.aws-region }}
+      aws-role: ${{ inputs.aws-role }}
+      build-args: |
+        COMPONENT_DIRECTORY=${{ inputs.component-directory }}
+        ${{ inputs.build-args }}
+      build-cache: ${{ inputs.build-cache }}
+      build-cache-tag: ${{ inputs.component-name }}-cache
+      build-context: ${{ inputs.package-directory }}
+      build-large-image: ${{ inputs.build-large-image }}
+      build-secrets: ${{ inputs.build-secrets }}
+      build-timeout: ${{ inputs.build-timeout }}
+      dockerfile: ${{ inputs.dockerfile }}
+      image-name: ${{ inputs.component-repository }}
+      image-tag: ${{ needs.check-version-and-extract-tag.outputs.image-tag }}
+      push: true
+      security-scan: ${{ inputs.security-scan }}
+      security-scan-timeout: ${{ inputs.security-scan-timeout }}
+      trivyignore-files: ${{ inputs.trivyignore-files }}
+
+  add-prebuilt-component:
+    name: Update Pre-built components
+    needs: [build-push]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Setup Python
+        id: setup-python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Configure Artifactory credentials
+        if: ${{ env.ARTIFACTORY_USER_NAME != '' && env.ARTIFACTORY_ACCESS_TOKEN != '' }}
+        shell: bash
+        working-directory: ${{ inputs.package-directory }}
+        run: |
+          cat > "$HOME/.netrc" << EOF
+          machine physicsx.jfrog.io
+          login $ARTIFACTORY_USER_NAME
+          password $ARTIFACTORY_ACCESS_TOKEN
+          EOF
+          chmod 600 "$HOME/.netrc"
+        env:
+          ARTIFACTORY_USER_NAME: ${{ secrets.ARTIFACTORY_USER_NAME }}
+          ARTIFACTORY_ACCESS_TOKEN: ${{ secrets.ARTIFACTORY_ACCESS_TOKEN }}
+
+      - name: Create prebuilt component
+        working-directory: ${{ inputs.package-directory }}/${{ inputs.component-directory }}
+        env:
+          ECR_REPO: ${{ inputs.aws-account-id }}.dkr.ecr.${{ inputs.aws-region }}.amazonaws.com
+          IMAGE_NAME: ${{ needs.build-push.outputs.image-name }}
+          IMAGE_TAG: ${{ needs.build-push.outputs.image-tag }}
+
+        run: |
+          uv run flux_pipelines component build . \
+            --image-uri $ECR_REPO/$IMAGE_NAME:$IMAGE_TAG --overwrite
+
+      - name: Push prebuilt component
+        # pin to the hash for v9.1.4 (latest at time of writing)
+        uses: EndBug/add-and-commit@a94899bca583c204427a224a7af87c02f9b325d5
+        with:
+          pull: '--rebase --autostash'
+          message: Add prebuilt component ${{ needs.build-push.outputs.image-tag }}.
+          author_name: PhysicsX Robot
+          author_email: robot@physicsx

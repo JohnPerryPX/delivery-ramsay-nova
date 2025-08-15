@@ -1,0 +1,67 @@
+{
+	"folders": [
+		{
+			"name": "Project",
+			"path": "."
+		},
+		{
+			"name": "Vault",
+			"path": "/flux/vault"
+		},
+		{
+			"name": "Data",
+			"path": "libraries/kedro/data"
+		},
+		{	"name": "pxd",
+			"path": "/home/jovyan/.conda-envs/ramsay3.11/lib/python3.11/site-packages/pxd"
+		},
+		{	"name": "pxs",
+			"path": "/home/jovyan/.conda-envs/ramsay3.11/lib/python3.11/site-packages/pxs"
+		},
+		{	"name": "pxo",
+			"path": "/home/jovyan/.conda-envs/ramsay3.11/lib/python3.11/site-packages/pxo"
+		}
+	],
+	"settings": {
+		"autoDocstring.docstringFormat": "google-notypes",
+		"cSpell.words": [
+			"morpher"
+		],
+		"csv-preview.capitalizeHeaders": false,
+		"csv-preview.numberFormat": "g6",
+		"editor.defaultFormatter": "charliermarsh.ruff",
+		"editor.insertSpaces": true,
+		"editor.formatOnSave": true,
+		"editor.rulers": [100],
+		"editor.tabSize": 4,
+		"files.exclude": {
+			"ml2-workspace": true,
+		},
+		"files.watcherExclude": {
+			"ml2-workspace": true,
+			"[0-9][0-9]_*": true,
+		},
+		"search.exclude": {
+			"ml2-workspace": true,
+			"[0-9][0-9]_*": true,
+			"**/data": true,
+		},
+		"search.followSymlinks": false,
+		"ruff.enable": true,
+		"ruff.fixAll": true,
+		"ruff.lineLength": 100,
+		"ruff.organizeImports": true,
+		"jupyter.debugJustMyCode": false,
+		"python.analysis.exclude": [
+            "/flux/vault/**",
+            "**/libraries/kedro/data/**",
+			"/home/jovyan/.conda-envs/ramsay3.11/lib/python3.11/site-packages/pxd/**",
+            "/home/jovyan/.conda-envs/ramsay3.11/lib/python3.11/site-packages/pxs/**",
+            "/home/jovyan/.conda-envs/ramsay3.11/lib/python3.11/site-packages/pxo/**"
+        ],
+        "python.analysis.diagnosticMode": "openFilesOnly",
+        "python.analysis.indexing": false,
+        "python.analysis.autoSearchPaths": false,
+        "python.analysis.extraPaths": [],
+	}
+}

@@ -1,0 +1,78 @@
+# https://taskfile.dev
+
+version: "3"
+
+tasks:
+  install:uv:
+    desc: Install **uv** package manager
+    status:
+      - command -v uv >/dev/null 2>&1
+    cmds:
+      - curl -LsSf https://astral.sh/uv/install.sh | sh
+
+  update:uv:
+    desc: Update **uv** to the latest release
+    deps: [install:uv]
+    cmds:
+      - uv self update
+
+  setup:uv:
+    desc: Ensure **uv** is installed and up‑to‑date
+    deps: [install:uv, update:uv]
+
+  setup:netrc:
+    desc: Add your artifactory credentials to a .netrc file
+    dotenv: [".env.secrets"]
+
+    preconditions:
+      - sh: test -n "$ARTIFACTORY_USER_NAME"
+        msg: ARTIFACTORY_USER_NAME env not found - have you added a .env.secrets?
+      - sh: test -n "$ARTIFACTORY_ACCESS_TOKEN"
+        msg: ARTIFACTORY_ACCESS_TOKEN env not found - have you added a .env.secrets?
+
+    cmds:
+      - |
+        cat << EOF > ~/.netrc
+        machine physicsx.jfrog.io
+        login $ARTIFACTORY_USER_NAME
+        password $ARTIFACTORY_ACCESS_TOKEN
+        EOF
+
+  setup:all:
+    aliases: [setup]
+    desc: Set-up the repository to begin using the template
+    cmds:
+      - task: setup:netrc
+      - task: setup:uv
+
+  install:default:
+    aliases: [install]
+    desc: Install kubeflow_pipelines python package without dev dependencies
+    preconditions:
+      - sh: test -f ~/.netrc
+        msg: ~/.netrc doesn't exist - use `task repo:setup` before running this command.
+    cmds:
+      - uv sync
+
+  clean:
+    desc: Clean the repository
+    vars:
+      FILES:
+        - .cache
+        - .pytest_cache
+        - .mypy_cache
+        - .ruff_cache
+        - htmlcov
+        - .tox
+        - .coverage
+        - coverage.xml
+        - build
+        - dist
+        - "*.egg-info"
+        - "*.pyc"
+        - "*.log"
+        - __pycache__
+    cmds:
+      - for:
+          var: FILES
+        cmd: find . -name {{.ITEM}} -not -path '*/.venv/*' -prune -exec rm -rf {} \;

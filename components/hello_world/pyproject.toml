@@ -1,0 +1,21 @@
+[project]
+name = "hello_world"
+version = "2.0.0"
+description = "Simple Hello World Component."
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "example-commons",
+    "physicsx-flux-pipelines",
+    "physicsx-pxc[experimental]>=0.7.0",
+    "physicsx-pxd[experimental,experimental-datasets]>=0.16.0",
+]
+
+[[tool.uv.index]]
+name = "physicsx"
+url = "https://physicsx.jfrog.io/artifactory/api/pypi/px-pypi-release/simple"
+
+[tool.uv.sources]
+example-commons = { path = "../../libraries/commons", editable = true }
+
+[tool.flux.component]
+build_directory = "prebuilt"
